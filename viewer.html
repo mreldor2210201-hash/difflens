@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DiffLens • UI review</title>
+<style>
+*{box-sizing:border-box}body{margin:4vw auto;padding:0 5%;max-width:1250px;background:#10131c;color:#f4f5ff;font:16px system-ui}
+header,footer,nav{display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap}
+h1{letter-spacing:-1.6px;font-size:32px}span,output{color:#95f1d2}button{font:inherit;cursor:pointer;color:white;background:#292f40;border:1px solid #48516a;border-radius:12px;padding:10px 16px}
+button[aria-pressed=true]{background:#ff6799;color:#131621}
+main{position:relative;overflow:hidden;border-radius:12px;background:white;margin:14px 0}
+img,canvas{display:block;width:100%}#b,canvas,#line{position:absolute;inset:0}
+#b{clip-path:inset(0 0 0 var(--pos,50%))}#line{left:var(--pos,50%);width:2px;background:#00eeb2;box-shadow:0 0 6px black}
+main input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+main:focus-within{outline:3px solid #95f1d2}main.diff #line,main.diff #b,main.diff input,[hidden]{display:none}
+footer,p,nav{color:#bbc4da;font-size:14px}input{accent-color:#95f1d2;vertical-align:middle}nav{margin-top:18px}
+</style>
+<header><h1>Diff<span>Lens</span></h1><button id="toggle" aria-pressed="false" disabled>Highlight changes</button></header>
+<nav><strong id="left">Before</strong><output id="stat">Loading…</output><strong id="right">After</strong></nav>
+<main id="stage"><img id="a" alt="Before" src="@FIRST@"><img id="b" alt="After" src="@SECOND@"><canvas hidden id="mask"></canvas><div id="line"></div><input id="split" aria-label="Before coverage" type="range" value="50"></main>
+<footer><label>Threshold <input type="range" id="limit" max="255" value="16"> <output id="value">16</output></label><div id="size"></div></footer>
+<p id="hint">Drag across the image or focus it and use the arrow keys. Pink marks pixels where any RGB channel changes by more than the threshold against white.</p>
+<script>
+const $=id=>document.getElementById(id);
+const a=$('a'),b=$('b'),mask=$('mask'),stage=$('stage'),toggle=$('toggle');
+$('split').oninput=e=>stage.style.setProperty('--pos',e.target.value+'%');
+Promise.all([a.decode(),b.decode()]).then(()=>{
+ const w=a.naturalWidth,h=a.naturalHeight,n=w*h;
+ if(w!==b.naturalWidth||h!==b.naturalHeight)throw Error('Different rendered sizes');
+ $('size').textContent=w+' × '+h+' px';
+ mask.width=w;mask.height=h;
+ const ctx=mask.getContext('2d',{willReadFrequently:true});
+ function pixels(img){ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0);return ctx.getImageData(0,0,w,h)}
+ const first=pixels(a).data,frame=pixels(b),data=frame.data,delta=new Uint8Array(n);
+ for(let i=0,j=0;i<n;i++,j+=4){
+   delta[i]=Math.max(...[0,1,2].map(k=>Math.abs(first[j+k]-data[j+k])));
+ }
+ function render(){
+   const t=Number($('limit').value);$('value').textContent=t;
+   let count=0;
+   for(let i=0,j=0;i<n;i++,j+=4){
+     const changed=delta[i]>t;
+     if(changed)count++;
+     data[j]=255;data[j+1]=changed?12:255;data[j+2]=changed?103:255;data[j+3]=changed?205:110;
+   }
+   ctx.putImageData(frame,0,0);
+   $('stat').textContent=(count>0&&count/n<.0001?'<0.01':(100*count/n).toFixed(2))+'% changed';
+ }
+ $('limit').oninput=render;render();toggle.disabled=false;
+ toggle.onclick=()=>{
+   const on=stage.classList.toggle('diff');mask.hidden=!on;
+   toggle.setAttribute('aria-pressed',String(on));toggle.textContent=on?'Show slider':'Highlight changes';
+   $('left').textContent=on?'Change map':'Before';$('right').textContent=on?'On reference':'After';
+ };
+}).catch(()=>{$('stat').textContent='Cannot compare';$('hint').textContent='Check image files, dimensions and orientation.';stage.hidden=true});
+</script></html>
